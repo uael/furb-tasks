@@ -1,0 +1,10 @@
+title = "Tasks"
+about = "What people asked for stands on one list until a run shows it done, and /goal works until a command ends well."
+shown = true  # an agent reads its verbs from the start
+size = { tokens = 13000, why = "the list, its proofs, the goal, and how each end stands in the talk" }
+
+[settings.quiet]
+title = "Ask how it goes after"
+type = "seconds"
+default = 1200
+about = "How long an agent works on a task before it is asked to say what changed or what holds it up"
