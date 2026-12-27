@@ -33,8 +33,8 @@ def look(w):
   assert "are open: Red door" in got and "@ada:\nStill blue" in got, got
   w.go("/# @ada\nend_task('t1')")
   assert "(t1, done, main)" in w.go("print(await tasks('door'))")
-  got = w.go("print(await kits['tasks']['rows']())")
-  assert "'rounds': 2, 'again': 1" in got, got
+  got = w.go("print(await kits['tasks']['_tasks'](''))")
+  assert "'again': 1" in got, got
 
 def points(w):
   """Each point of a report is taken or refused with a reason before the task can end"""
@@ -57,6 +57,16 @@ def rests(w):
   assert "these are open: Red door" in w.go("+3")
   w.go("say('It dries until noon')")
   assert "these are open" not in w.go("+3") and not w.replies()
+
+def lost(w):
+  """An agent whose last call showed nothing is woken each time, and none that spoke, chose to rest or passed"""
+  w.go("await task('Red door')\nsay('I paint it')") + w.go("+3") + w.go("pass")
+  for step in "pass", "_ = await bash('ls')\nsay('It dries')\n_ = await tasks()", "_ = await bash('ls')\nsettled()", *["say('I look')\nr = await bash('ls')"] * 2:
+    w.go("@Go on")
+    w.go("say('I do')\nbash('ls')")
+    w.go(step)
+    got = w.go("+3")
+    assert ("You saw nothing" in got) == ("ran, r. You rest" in got) == ("r = " in step), (step, got)
 
 def stops(w):
   """Who stops all that works stops the goal too, until somebody speaks, and the list says so"""
@@ -81,6 +91,7 @@ LAWS = {
   points: ("and left and", "and not left and"),
   counts: ("faults=faults, ", ""),
   rests: ('me.tasks[r["id"]] = state', "pass"),
+  lost: ("elif lost or", "elif"),
   stops: ("if not name: _now.sent = me.sent", "pass"),
   both: ('db.execute("begin immediate")', 'db.execute("begin"); db.execute("select row from task").fetchall(); time.sleep(0.5)'),
 }
@@ -105,7 +116,7 @@ wait 0.5
 key enter
 see/20 · Sand it · Paint it · Dry it twice
 read The steps are now: Sand it; Paint it; Dry it twice""", ("+ [one] +", "+")),
-  "reads": (r"""tasks window 4 | A press on a task opens it to read and sends nothing. Work begins by a key that says to whom it goes, and what he puts on the list stands in no talk as a program
+  "reads": (r"""tasks window 4 | A press on a task opens it to read and sends nothing. Work begins by a key, by which he says who gets it, also when another one has it, and what he puts on the list stands in no talk as a program
 model await task("Red door"); say("On it")
 model say("The roof next")
 open 90x40
@@ -118,12 +129,20 @@ send A blue roof
 see/3 Open A blue roof
 wait 1
 press A blue roof
-see have main work on it
+see choose who works on it
 holds ! furb log main | grep -F "Work on this task"
 key w
-see main has it
+key enter
 see/5 with main
+begin roofer
+wait 2
+key w
+key down
+key enter
+see roofer has it
+see/5 with roofer
 key esc
+see roofer works on it from here on
 see/20 The roof next
 see Work on this task now: A blue roof
 gone task(""", ("reads = True", "reads = False")),
@@ -176,6 +195,17 @@ see ✓ Red door
 gone ? Red door
 size 70x40
 gone ✓ done""", ('s.sign = ENDS[r["state"]]', "pass")),
+  "dropped": (r"""tasks window 4 | A message whose work he took back says so by a word, and a press on it opens why
+model await task("Red door"); say("On it")
+model drop_task("Red door", "Blue is fine"); say("Left")
+open 70x40
+see/60 model.py
+send Paint it
+see/30 On it
+send Leave it
+see/30 dropped
+press dropped
+see Blue is fine""", ('r["id"] == self.named', "False")),
   "none": (r"""tasks window 4 | When no agent works one row says why: all is done, or what is open and who must act
 model await task("Red door"); say("It dries")
 model await end_task("Red door", "It is red", "true"); say("Seen")

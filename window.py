@@ -60,11 +60,11 @@ def named_by():
 
 @draws("marks")
 def marks(below, s):
-  """A message says what became of its tasks, in a narrow window by the sign alone."""
+  """A message says what became of its tasks, in a narrow window by the sign alone. What he took back has the word alone, since its sign is that of a button."""
   if not (rows := named_by().get(s.key)): return below()
   kind = next(k for k in ENDS if any(r["state"] == k for r in rows))
   n, on_ = sum(r["state"] == kind for r in rows), "tasks" if rows[1:] else f"task {rows[0]['id']}"
-  return [(*icon(ENDS[kind]), on_), *[(f"{n} " * (n > 1) + HEADS[kind].lower() + "  ", "dim", on_)] * (me.width >= 80), *below()]
+  return [*[(*icon(ENDS[kind]), on_)] * (kind != "dropped"), *[(f"{n} " * (n > 1) + HEADS[kind].lower() + "  ", "dim", on_)] * (me.width >= 80 or kind == "dropped"), *below()]
 
 @on("row")
 def ends(t, r):
@@ -127,15 +127,22 @@ def takes():
   elif said and how_ == "title": changes(r, title=said)
   elif said: changes(r, said, state="open", say=[me.who, said])
 
+def gives(r, id):
+  """The task goes to a session. Who had it hears of that."""
+  name = stands[id]["name"]
+  if r["agent"] != name: changes(r, f"{name} works on it from here on", agent=name)
+  send("say", id, text=f"Work on this task now: {r['title']}")
+  notice(f"{name} has it", "good")
+
 def acts(r):
   """What he can do with a task: a key, its words and the act."""
   add, drop, title = lambda: writes(r, "add"), ("d", "drop it", lambda: changes(r, state="dropped", by=me.who, ended=me.now, why=f"{me.who} dropped it")), ("t", "title", lambda: writes(r, "title"))
   done = lambda: changes(r, state="done", by=me.who, ended=me.now)
   if r["state"] == "look": return [("enter", "it is done", done), ("a", "say what is wrong", add), drop, title]
   if r["state"] != "open": return [("enter", "open it again", add), title]
-  to = worker(r) or stands[view.id]
-  works = ("w", f"have {to['name']} work on it", lambda: (r["agent"] == to["name"] or changes(r, agent=to["name"]), send("say", to["id"], text=f"Work on this task now: {r['title']}"), notice(f"{to['name']} has it", "good")))
-  return [("enter", "add to it", add), *[works] * (not in_work(r)), ("s", "change the steps", lambda: writes(r, "steps")), ("f", "it is done", done), drop, title]
+  whom = [(s["id"], s["name"]) for s in sorted(agents(), key=lambda s: (s["name"] != r["agent"], s["id"] != view.id))]
+  works = ("w", "choose who works on it", lambda: (show_view("Tasks", at=r["id"]), one("Tasks").asks("Who works on it", lambda id: gives(r, id), those=whom)))
+  return [("enter", "add to it", add), works, ("s", "change the steps", lambda: writes(r, "steps")), ("f", "it is done", done), drop, title]
 
 def quotes(r):
   """All that people said of it, its steps, and what a run or an agent says, but for what its row holds."""
@@ -148,11 +155,12 @@ def quotes(r):
 
 class Tasks(Sheet):
   reads = True
+  named = ""  # the one that he pressed, also when it is over
   empty = "What outlives a reply stands here until a run shows it done. Type what you want, and enter adds it"
   def rows(self):
     got, head = [], ""
-    rows = [r for r in sorted_() if self.sought or how(r) != "dropped"]
-    for r in rows if self.sought else [r for r in rows if how(r) != "done"] + [r for r in rows if how(r) == "done"][:5]:
+    over = [r["id"] for r in sorted_() if how(r) == "done"][5:] + [r["id"] for r in those() if how(r) == "dropped"]
+    for r in [r for r in sorted_() if self.sought or r["id"] == self.named or r["id"] not in over]:
       if how(r) != head and not self.sought: head = how(r); got.append(item("", (HEADS[head], "warn" if head == "look" else "dim")))
       name = shine(r["title"]) if in_work(r) else [(r["title"], "bold" if how(r) in ("look", "new") else "")]
       got.append(item(r["id"], [*name, (f"   {short(about(r), 2000)}", "dim")], (clock(r.get("ended") or r["changed"]), "faint"), acts(r), lambda r=r: [*quotes(r)], " ".join(said for _, said in r["words"])))
@@ -181,7 +189,7 @@ def tasks():
   """What waits for your look, what is in work and what is done"""
   show_view("Tasks")
 press("tasks", tip="click to open the list")(lambda _: tasks())
-press("task", tip=lambda id: short(" · ".join(said for _, said in (of(id) or {"words": []})["words"]), 300) or "click to open it")(lambda id: show_view("Tasks", at=id))
+press("task", tip=lambda id: short(" · ".join(said for _, said in (of(id) or {"words": []})["words"]), 300) or "click to open it")(lambda id: show_view("Tasks", at=id, named=id))
 menu("task")(lambda id: [*[[word, does] for _, word, does in acts(of(id))], ["copy it", lambda: copy(f"{of(id)['title']}: {about(of(id))}")]])
 press("step", tip="click to do it sooner, the right button has more")(lambda rest: step_acts(rest)[0][1]())
 menu("step")(step_acts)

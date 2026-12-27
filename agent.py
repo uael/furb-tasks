@@ -3,12 +3,12 @@ import datetime
 COMMANDS = {"tasks": "What waits for your look, what is in work and what is done", "goal": "Work until a command ends well. It runs each time the agent comes to rest"}
 FIRST = {"open_tasks": lambda: _open()}
 vars(me).update({"tasks": {}, "until": {}, "quiet": 0, "typed": []} | vars(me))  # tasks: those of this agent, each with the state for which it was woken. until: when the time of each is over. quiet: since when people read nothing. typed: their last messages, since a kit adds to history in their name
-_now = types.SimpleNamespace(waits=False, sent=None, read={})  # sent: the reply after which it rested already. read: for each reply that a message met at work, what people had typed before it
+_now = types.SimpleNamespace(waits=False, sent=None, read={}, lost=("", -1))  # sent: the reply after which it rested already. lost: whose call ended last, at which length of the past. read: for each reply that a message met at work, what people had typed before it
 
 async def task(title: str, words="", steps=None, until="", faults=""):
   """List what a person wants, by a title of 2 to 7 plain words, before you work on it. His last message goes with it, or the one that holds words. steps are the parts of long work, or all points of a report of his: he reads and changes them before they come. Called again it adds words, and steps take the place of those that have not come. until="2026-12-26 07:40" is the time that he gave: then you are asked to tell him how it stands. faults=2 says how many broken things he names that none of you had found."""
   title = " ".join(title.split()).rstrip(".")
-  if not 0 < len(title) <= 60: raise Refused("A title has 2 to 7 plain words, which a person reads at a glance")
+  if not 0 < len(title) <= 60: raise Refused("A title has 2 to 7 plain words, and 60 letters at most")
   said = next(([name, text] for name, text in _now.read.get(program.get(), me.typed)[::-1] if words in text), [_who(), words] if words else None)
   r = await _change(title, make=True, state="open", agent=me.name, steps=steps, faults=faults, until=until and datetime.datetime.fromisoformat(until).timestamp(), **{"say" if words else "first": said})
   if until: me.until[r["id"]] = r["until"]; start(_over, r["id"], r["until"])
@@ -39,9 +39,6 @@ async def goal(command: str):
 async def tasks(about=""):
   """The open tasks with all that people said, or each one that holds these words, also when it is over."""
   return "\n\n".join(map(_told, await _tasks(about or None))) or "No task is open"
-
-async def rows():  # for a kit that counts what came back
-  return [{"title": r["title"], "ended": r["ended"], "rounds": max(1, sum(who[0] == "@" for who, _ in r["words"])), "again": r.get("again", 0)} for r in await _tasks("") if r["state"] == "done"]
 
 async def _open():
   rows = [r for r in await _tasks() if r["state"] == "open"]
@@ -87,22 +84,25 @@ _again()
 
 @on("done")
 async def _rests(*_):
-  """An agent that rests goes on with its goal, and is woken once for each state of its other tasks."""
+  """An agent that rests goes on with its goal, and is woken once for each state of its other tasks, or when its last call showed nothing."""
   if _now.waits or not me.tasks: return
   _now.waits = True
   while running: await asyncio.wait([*running.values()])
   _now.waits, sent = False, me.sent
   await asyncio.sleep(1)  # what ended here wakes it first
   if me.sent != sent or _now.sent == sent or asks or "" in held or any(a.program and not a.done() for a in calls.values()): return
-  _now.sent, me.quiet, new = sent, 0, []
+  _now.sent, me.quiet, new, (lost, at) = sent, 0, [], _now.lost
+  if sent > at or "settled()" in source(lost): lost = ""
   rows = [r for r in await _tasks() if _mine(r)]
   me.tasks = {r["id"]: me.tasks.get(r["id"]) for r in rows}
   for r in rows:
+    state = [len(r["words"]), len(r["steps"]), sum(bool(one[1]) for one in r["steps"])]
     if "goal" in r: await _goes(r, sent)
-    elif me.tasks[r["id"]] != (state := [len(r["words"]), len(r["steps"]), sum(bool(one[1]) for one in r["steps"])]):
+    elif lost or me.tasks[r["id"]] != state:
       me.tasks[r["id"]] = state
       new.append(r["title"])
-  if new: tell("tasks", f"You rest, and these are open: {'; '.join(new)}. Go on with them, end_task() what is done, or say() what keeps you from it. When you just said that, rest: this comes once.", "reply")
+  saw = f"You saw nothing of what {lost} ran{''.join(f', {one}' for one in re.findall(r'(?m)^(\w+) = ', source(lost)))}. " if lost else ""
+  if new: tell("tasks", f"{saw}You rest, and these are open: {'; '.join(new)}. Go on with them, end_task() what is done, or say() what keeps you from it. When you just said that, `pass`.", "reply")
 
 async def _goes(r, sent):
   """One round of a goal. Once four replies brought nothing new, furb itself asks a person."""
@@ -119,7 +119,9 @@ async def _goes(r, sent):
 
 @on("call")
 async def _hears(kind, name="", *_):
-  if kind == "say" and name[:1] in ("", "@"): me.quiet = loop.time()
+  if kind == "say":
+    _now.lost = "", -1
+    if name[:1] in ("", "@"): me.quiet = loop.time()
   if kind == "resume": _now.sent = None; await _rests()
   if kind == "stop":
     if not name: _now.sent = me.sent
@@ -128,7 +130,10 @@ async def _hears(kind, name="", *_):
 
 @on("done")
 def _silent(id, *_):
-  if id[:5] != "reply" or not me.tasks: return
+  if id[:5] != "reply":
+    if (a := calls.get(id)) and a.program[:5] == "reply" and id[:4] != "look": _now.lost = a.program, len(transcript)
+    return
+  if not me.tasks: return
   if not me.quiet: me.quiet = loop.time()
   elif loop.time() - me.quiet > settings["quiet"]:
     me.quiet = loop.time()
