@@ -1,140 +1,164 @@
-"""tasks: what people want and one reply cannot end stands on a list that they see, through each compact and in each session here, until a run shows it done. open_tasks holds yours and the last 12 of others: go on with those in your name, and each other one waits for a word of people. print(await tasks()) gives the words of all."""
+"""tasks: what people want and one reply cannot end stands on one list that they see, through each compact and for each session here, until a run shows it done. Leave those of others."""
 import datetime
-COMMANDS = {"tasks": "What waits for your look, what is in work and what is done", "goal": "Work until a command ends well. It runs each time the agent comes to rest"}
-FIRST = {"open_tasks": lambda: _open()}
-vars(me).update({"tasks": {}, "until": {}, "quiet": 0, "typed": []} | vars(me))  # tasks: those of this agent, each with the state for which it was woken. until: when the time of each is over. quiet: since when people read nothing. typed: their last messages, since a kit adds to history in their name
-_now = types.SimpleNamespace(waits=False, sent=None, read={}, lost=("", -1))  # sent: the reply after which it rested already. lost: whose call ended last, at which length of the past. read: for each reply that a message met at work, what people had typed before it
+async def NOW():
+  if await my_tasks(): yield "# My tasks\n(open_tasks := await my_tasks())"
+vars(me).update({"tasks": {"": None}, "until": {}, "quiet": 0} | vars(me))  # tasks: its own, each with the change for which it was woken, and none once somebody stopped all. quiet: since when it said nothing
+_now = types.SimpleNamespace(sent=None, lost=("", -1))  # sent: the reply after which it rested. lost: whose call ended last since then, at which length of the past, -1 once it spoke
 
-async def task(title: str, words="", steps=None, until="", faults=""):
-  """List what a person wants, by a title of 2 to 7 plain words, before you work on it. His last message goes with it, or the one that holds words. steps are the parts of long work, or all points of a report of his: he reads and changes them before they come. Called again it adds words, and steps take the place of those that have not come. until="2026-12-26 07:40" is the time that he gave: then you are asked to tell him how it stands. faults=2 says how many broken things he names that none of you had found."""
+async def task(title: str, want="", to="", weight="", needs=None, steps=None, words="", until=""):
+  """List what a person wants, by a title of 2 to 7 plain words, before you work on it. want says in short, clear instructions what he then has, with his measure, his case and his reason: never how, and no copy of his message but the line of an image. The list keeps which message it was: his last one, or the one that holds words, and None adds none. With its title alone you begin a task, and read it whole. to="core" gives it to that agent, who reads it there: tell him nothing more. needs are the titles that come before it, and a weight orders the rest: 100 goes before what he has in hand. steps are the parts of long work, or all points of a report of his: given again they replace those that are left. until="2026-12-26 07:40" is the time that he gave: then you are asked to tell him how it stands."""
   title = " ".join(title.split()).rstrip(".")
   if not 0 < len(title) <= 60: raise Refused("A title has 2 to 7 plain words, and 60 letters at most")
-  said = next(([name, text] for name, text in _now.read.get(program.get(), me.typed)[::-1] if words in text), [_who(), words] if words else None)
-  r = await _change(title, make=True, state="open", agent=me.name, steps=steps, faults=faults, until=until and datetime.datetime.fromisoformat(until).timestamp(), **{"say" if words else "first": said})
+  begins = (want, to, weight, needs, steps, words, until) == task.__defaults__
+  said = re.findall(r"\b(?:[0-9a-f]{8}|wish|old-\w+):\d+", words or "")
+  if not said and words is not None and (want or words):
+    said = _read(words)
+    if words and not said: raise Refused(f"You read no message of a person that holds {words!r}. Give other words of it, or None when nobody asked")
+  has = {"agent": me.name, "begun": loop.time()} if begins else {}
+  if to:
+    own = await bash("echo $FURB_PROJECT")
+    all_ = {s["name"]: s for s in await call("furb", {"do": "sessions"}) if s["project"] in own}
+    if to not in all_: raise Refused(f"No agent here is called {to!r}: {', '.join(all_)}")
+    has = {"agent": to, "in": all_[to]["id"]}
+  r = await _change(title, make=bool(want), who=me.name, state="open", want=want, weight=weight, needs=needs, steps=steps, until=until and datetime.datetime.fromisoformat(until).timestamp(), **{"from": said}, **has)
   if until: me.until[r["id"]] = r["until"]; start(_over, r["id"], r["until"])
-  me.tasks.setdefault(r["id"]); _now.sent = None; start(_rests)
+  if r["mine"]: me.tasks.setdefault(r["id"]); _now.sent = None; start(_rests)
+  if begins: me.about = r["title"]; tell("tasks", _told(r), program.get())  # a question of a stuck agent names it
+  if not r["waits"] and (r.get("weight", 0) > 99 or to and all_[to]["does"] != "works"): _gives(r)
 
-def tick(title: str, step: str, no=""):
+async def tick(title: str, step: str, no=""):
   """A step is done, or it will not be and no says why."""
-  return _quiet(_change(title, tick=[step, no]))
+  await _quiet(title, tick=[step, no])
 
 async def end_task(title: str, result="", proof=""):
   """End a task by proof, a command that shows it on the real thing. result says in one sentence what he can try now. With no proof it stands there for his look, and you go on."""
   out = proof and await bash(proof, ok=None)
-  if proof and out.code: raise Refused(f"{title} stays open, since its proof ended with {out.code}:\n{shorten(out, 4000)}")
-  await _change(title, state="done" if proof or _who()[0] == "@" else "look", by=_who(), result=result, proof=proof, saw=_last(out))
+  if proof and out.code: raise Refused(f"{title} stays open: its proof ended with {out.code}:\n{shorten(out, 4000)}")
+  await _quiet(title, state="done" if proof or _who()[0] == "@" else "look", by=_who(), result=result, proof=proof, saw=_last(out))
 
-def drop_task(title: str, why: str):
+async def drop_task(title: str, why: str):
   """Take back what a person wants no more, with his words as why."""
-  return _quiet(_change(title, state="dropped", by=_who(), why=why))
+  await _quiet(title, state="dropped", by=_who(), why=why)
 
-async def goal(command: str):
-  """Work until a command ends well, such as goal("cargo test"): it runs each time you rest, and wakes you with what it wrote."""
+async def goal(command: str, title: str):
+  """Work until a command ends well, such as goal("cargo test", "The tests pass") for the task of that title: it runs each time you rest, and wakes you with what it wrote."""
   out = await bash(command, ok=None)
-  if out.code in (0, 126, 127): raise Refused(f"`{command}` cannot run, so nothing would reach it:\n{out}" if out.code else f"`{command}` ends well already, so it shows nothing. Name one that fails until the work is done")
-  r = await _change(_short(command), make=True, state="open", agent=me.name, goal=_round(command, me.cwd, 0, out))
-  me.tasks[r["id"]] = None
-  if _who()[0] == "@": tell("tasks", f"{_who()} gave you the goal {r['id']}. {_GOAL.format(command)}\n{out!r}", "reply")
+  if out.code in (0, 126, 127): raise Refused(f"`{command}` cannot run:\n{out}" if out.code else f"`{command}` ends well already. Name one that fails until the work is done")
+  await _round({"id": title, "proof": command, "cwd": me.cwd}, repr(out))
 
 async def tasks(about=""):
-  """The open tasks with all that people said, or each one that holds these words, also when it is over."""
-  return "\n\n".join(map(_told, await _tasks(about or None))) or "No task is open"
+  """The open tasks in their order, a line for each, or whole the few that hold these words, also when they are over."""
+  rows = await _tasks(about or None)
+  return ("\n\n".join(map(_told, rows)) if about and len(rows) < 3 else "\n".join(map(_line, rows))) or "No task is open"
 
-async def _open():
+def BEFORE(): return "Then make the list of tasks true, in one program: task() each wish of a person that no task names, tick() and end_task() what is done, drop_task() what he wants no more. When it is true already, write nothing to it. It comes back by itself, so your answer leaves out what stands there." * settings["true"]
+
+async def _own(): return [r for r in await _tasks() if r["mine"] and r["state"] == "open"]
+async def my_tasks():
+  """Your open ones, else some of others."""
   rows = [r for r in await _tasks() if r["state"] == "open"]
-  me.tasks = {r["id"]: me.tasks.get(r["id"]) for r in rows if _mine(r)}
-  far = lambda steps: {"steps": f"{sum(bool(one[1]) for one in steps)} of {len(steps)}"} if steps else {}
-  return {r["id"]: {"title": r["title"], "agent": r["agent"]} | far(r["steps"]) for r in [r for r in rows if not _mine(r)][-12:] + [r for r in rows if _mine(r)]}
+  shown = [r for r in rows if r["mine"]] or rows[:12]
+  return {r["id"]: (_told if r["mine"] and r["now"] else _line)(r) for r in shown} | {"more": f"{n} of others, by print(await tasks())" for n in [len(rows) - len(shown)] if n}
+if "sets_up" not in __builtins__: FIRST = {"open_tasks": my_tasks}  # furb 0.5
 
-_GOAL = "Work until `{}` ends well, and end your reply to have it run again. Change neither it nor what it tests. What only a person can decide you ask him. Now it says:"
-
-def _who():
-  """The person whose command this is, or this agent, whatever its reply begins with."""
-  return hand.get() if hand.get()[:1] == "@" else me.name
-def _short(text): return text if len(text) <= 60 else text[:60].rpartition(" ")[0] + " .."
-def _last(text): return ([row.strip()[:200] for row in str(text).splitlines() if row.strip()] or [""])[-1]
-def _mine(r): return r["agent"] == me.name and r["state"] == "open"
-def _round(command, cwd, rounds, out, why=""): return {"command": command, "cwd": cwd, "rounds": rounds, "at": loop.time(), "last": _last(out), "why": why}
+def _who(): return hand.get() if hand.get()[:1] == "@" else me.name
+def _last(text): return str(text).strip().rpartition("\n")[2][:200]
+def _read(words):
+  """The row of the last message of a person with these words that this program had read."""
+  for who, line in reversed(transcript):
+    if who[:1] == "@" and words in line and (m := re.search(r"said(\d+) := ", line)) and int(m[1]) < int(re.search(r"\d+$", program.get())[0]): return [m[1]]
 def _change(name, **do): return call("look", __name__, "change", [name, do])
 def _tasks(words=None): return call("look", __name__, "tasks", [words])
-async def _quiet(change): await change
+async def _quiet(name, **do): _gives(*(await _change(name, **do))["frees"])
+def _gives(*rows):
+  """Another one who can begin one of these reads it whole, unless a person holds the work."""
+  for r in rows:
+    if not r["mine"] and not settings["hold"]: say(_told(r), r["in"], r["title"])
 
+def _line(r):
+  marks = r["id"], "waits for the look of a person" if r["state"] == "look" else r["state"], r["agent"], r.get("weight") and f"weight {r['weight']}", r["waits"] and f"waits for {', '.join(r['waits'])}"
+  return f"{r['title']} ({', '.join(filter(None, marks))})"
 def _told(r):
-  """A task as an agent reads it. A line that names an image stands alone, so he sees the image."""
-  rows = [f"{r['title']} ({r['id']}, {'waits for the look of a person' if r['state'] == 'look' else r['state']}{', ' * bool(r['agent'])}{r['agent']})", *(f"{who}:\n{text}" for who, text in r["words"])]
+  """A line that names an image stands alone, so he sees the image."""
+  rows = [_line(r), *filter(None, [r["want"]])]
   rows += [f"[{'x' if how == 'done' else '-' if how else ' '}] {text}{f': {how}' * (how not in ('', 'done'))}" for text, how, at in r["steps"]]
-  return "\n".join(rows + [f"{key}: {r[key]}" for key in ("result", "proof", "saw", "why") if r.get(key)] + ([f"goal: {r['goal']}"] if "goal" in r else []))
+  return "\n".join(rows + [f"{key}: {r[key]}" for key in ("result", "proof", "saw", "why") if r.get(key)] + [f"from: {' '.join(r.get('from') or ['an agent, no person asked for it'])}"] * bool(r["want"]))
 
 @on("say")
-def _types(who, text, *_):
-  if who[0] == "@": _now.read, me.typed = {id: _now.read.get(id, me.typed) for id in running}, [*me.typed[-40:], [who, text]]
+def _given(who, text, *_):
+  """Who speaks takes back a stop, and what he wants by /goal is no command."""
+  me.tasks = me.tasks or {"": None}
+  if who[:1] == "@" and text[:6] == "/goal ": tell("tasks", "Work until that is so: list it by task() with each measure in it, then `await goal(command, title)` with one command that fails until all of them hold")
 
 async def _over(id, at):
-  """When the time that he gave is over he hears how it stands, with no question of his."""
   await asyncio.sleep(max(0, at - loop.time()))
   if me.until.get(id) != at: return
   del me.until[id]
-  for r in await _tasks():
-    if r["id"] == id and _mine(r): tell("tasks", f"The time that he gave for {r['title']} is over: say() how it stands, what is done, what is left and when he has it", "reply")
+  [r] = await _tasks(id)
+  how = f"The time that he gave for {r['title']} is over: say() what is done, what is left and when he has it"
+  if r["state"] == "open": tell("tasks", how, "reply") if r["mine"] else say(how, r["in"])
 
 @on("begin")
 def _again(*_):
   for one in me.until.items(): start(_over, *one)
-_again()
+  if settings["hold"]: me.tasks = {"": None}
+  start(_rests)
 
 @on("done")
 async def _rests(*_):
   """An agent that rests goes on with its goal, and is woken once for each state of its other tasks, or when its last call showed nothing."""
-  if _now.waits or not me.tasks: return
-  _now.waits = True
+  if not me.tasks or settings["hold"]: return
   while running: await asyncio.wait([*running.values()])
-  _now.waits, sent = False, me.sent
+  sent = me.sent
   await asyncio.sleep(1)  # what ended here wakes it first
-  if me.sent != sent or _now.sent == sent or asks or "" in held or any(a.program and not a.done() for a in calls.values()): return
-  _now.sent, me.quiet, new, (lost, at) = sent, 0, [], _now.lost
+  if _now.sent == sent or not _idles(sent): return
+  _now.sent, me.quiet, (lost, at) = sent, 0, _now.lost
   if sent > at or "settled()" in source(lost): lost = ""
-  rows = [r for r in await _tasks() if _mine(r)]
+  rows = [r if r["agent"] == me.name else await _change(r["id"], agent=me.name) for r in await _own()]
   me.tasks = {r["id"]: me.tasks.get(r["id"]) for r in rows}
-  for r in rows:
-    state = [len(r["words"]), len(r["steps"]), sum(bool(one[1]) for one in r["steps"])]
-    if "goal" in r: await _goes(r, sent)
-    elif lost or me.tasks[r["id"]] != state:
-      me.tasks[r["id"]] = state
-      new.append(r["title"])
-  saw = f"You saw nothing of what {lost} ran{''.join(f', {one}' for one in re.findall(r'(?m)^(\w+) = ', source(lost)))}. " if lost else ""
-  if new: tell("tasks", f"{saw}You rest, and these are open: {'; '.join(new)}. Go on with them, end_task() what is done, or say() what keeps you from it. When you just said that, `pass`.", "reply")
+  for r in rows: "proof" in r and await _goes(r, sent)
+  free = [r for r in rows if "proof" not in r and not r["waits"]]
+  new = [r for r in free if lost or me.tasks[r["id"]] != r["changed"]]
+  if not new and _now.lost[0]:
+    await asyncio.sleep(600)  # words such as "Now the tests" end a reply too
+    new = free * bool(_idles(sent))
+  for r in new[:1]:
+    me.tasks[r["id"]], me.about, _now.lost = r["changed"], r["title"], ("", -1)
+    tell("tasks", f"{f'You saw nothing of what {lost} ran. ' * bool(lost)}You rest, and this is open: {r['title'] if r.get('begun') else _told(r)}\nGo on with it, end_task() when it is done, or say() what keeps you from it. When you just said that, `pass`.", "reply")
+def _idles(sent): return me.sent == sent and me.tasks and not (asks or "" in held or any(a.program and not a.done() for a in calls.values()))
 
 async def _goes(r, sent):
-  """One round of a goal. Once four replies brought nothing new, furb itself asks a person."""
-  one, id = r["goal"], r["id"]
-  if id in held or one.get("off"): return
-  out = await call("bash", one["command"], "", 600, one["cwd"], None, made=Out)
-  if me.sent != sent: return
-  if not out.code:
-    me.tasks.pop(id)
-    await _change(id, state="done", by=me.name, result=f"`{one['command']}` ends well", proof=one["command"], saw=_last(out))
-    return tell("tasks", f"The goal is reached: `{one['command']}` ends well")
-  await _change(id, goal=_round(one["command"], one["cwd"], one["rounds"] + 1, out))
-  tell("tasks", f"Round {one['rounds'] + 1}. {_GOAL.format(one['command'])}\n{out!r}", "reply")
+  """Once four replies brought nothing new, furb itself asks a person."""
+  out = await call("bash", r["proof"], "", 600, r["cwd"], None, made=Out)
+  if me.sent != sent or r["id"] not in me.tasks: return
+  try:
+    if out.code: raise Refused(repr(out))
+    await _quiet(r["id"], state="done", by=me.name, result=f"`{r['proof']}` ends well", saw=_last(out))
+  except Refused as x: return await _round(r, str(x))
+  me.tasks.pop(r["id"], None)
+  tell("tasks", f"The goal is reached: `{r['proof']}` ends well")
+async def _round(r, said):
+  r = await _change(r["id"], state="open", agent=me.name, proof=r["proof"], cwd=r["cwd"], rounds=r.get("rounds", 0) + 1, saw=_last(said))
+  me.tasks.setdefault(r["id"])
+  tell("tasks", f"Round {r['rounds']}. Work until `{r['proof']}` ends well, and end your reply to have it run again. Change neither it nor what it tests. Now it says:\n{said}", "reply")
 
 @on("call")
 async def _hears(kind, name="", *_):
   if kind == "say":
-    _now.lost = "", -1
+    _now.lost = _now.lost[0], -1
     if name[:1] in ("", "@"): me.quiet = loop.time()
   if kind == "resume": _now.sent = None; await _rests()
-  if kind == "stop":
-    if not name: _now.sent = me.sent
-    for r in await _tasks() if name in ("", *me.tasks) and me.tasks else []:
-      if _mine(r) and "goal" in r and name in ("", r["id"]): await _change(r["id"], goal=r["goal"] | {"why": "Somebody stopped it" if name else "Stopped until somebody speaks", "off": bool(name)})
+  if kind == "stop" and not name and me.tasks:
+    me.tasks = {}
+    for r in await _own():
+      if "proof" in r: await _change(r["id"], why="Stopped until somebody speaks")
 
 @on("done")
 def _silent(id, *_):
   if id[:5] != "reply":
     if (a := calls.get(id)) and a.program[:5] == "reply" and id[:4] != "look": _now.lost = a.program, len(transcript)
     return
-  if not me.tasks: return
-  if not me.quiet: me.quiet = loop.time()
-  elif loop.time() - me.quiet > settings["quiet"]:
-    me.quiet = loop.time()
-    tell("tasks", "You work on what people asked for, and they have read nothing since long: say() in one or two sentences what changed or what holds it up")
+  me.quiet = me.quiet or loop.time()
+  if any(me.tasks) and loop.time() - me.quiet > settings["quiet"]: me.quiet = 0; tell("tasks", "People have read nothing since long: say() in a sentence or two what changed or what holds it up, and tick() or end_task() what is done")
+
+_again()

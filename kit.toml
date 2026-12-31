@@ -1,10 +1,22 @@
 title = "Tasks"
-about = "What people asked for stands on one list until a run shows it done, and /goal works until a command ends well."
+about = "Keeps everything you ask for on one list. A task is done when a command proves it or when you say so. With /goal the agent works until a command succeeds."
 shown = true  # an agent reads its verbs from the start
-size = { tokens = 13000, why = "the list, its proofs, the goal, and how each end stands in the talk" }
+size = { tokens = 14400, why = "the list, its proofs, its page" }
 
 [settings.quiet]
-title = "Ask how it goes after"
+title = "Check in after"
 type = "seconds"
 default = 1200
-about = "How long an agent works on a task before it is asked to say what changed or what holds it up"
+about = "An agent that says nothing for this long is asked what changed"
+
+[settings.hold]
+title = "Pause the list"
+type = "yes or no"
+default = false
+about = "While this is on, the list wakes no agent and hands out no work"
+
+[settings.true]
+title = "Update before a compact"
+type = "yes or no"
+default = true
+about = "Before its context is cut, an agent adds what you asked for and ticks off what is done"
