@@ -1,7 +1,7 @@
 title = "Tasks"
 about = "Keeps everything you ask for on one list. A task is done when a command proves it or when you say so. With /goal the agent works until a command succeeds."
 shown = true  # an agent reads its verbs from the start
-size = { tokens = 14400, why = "the list, its proofs, its page" }
+size = { tokens = 17000, why = "the list, its proofs and its page" }
 
 [settings.quiet]
 title = "Check in after"
@@ -19,4 +19,4 @@ about = "While this is on, the list wakes no agent and hands out no work"
 title = "Update before a compact"
 type = "yes or no"
 default = true
-about = "Before its context is cut, an agent adds what you asked for and ticks off what is done"
+about = "Before its context is cut, an agent doubts its own work, adds what you asked for and ticks off what is done"

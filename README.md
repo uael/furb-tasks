@@ -12,9 +12,11 @@ It's a kit for [furb](https://github.com/uael/furb). In a session, type:
 
 ## Ask for several things
 
-The agent lists what takes more than one reply, with steps if the work is long, and goes on from task to task.
+The agent lists what takes more than one reply, with steps if the work is long.
 
 To finish a task, the agent names a command that shows the result, such as your tests. furb runs it, and if it fails, the task stays open. When no command can show it, it waits under `To review` until you've looked.
+
+When several agents work on a project, a task can name who else could do it. An agent that is free, or only waits for a long run, takes over the most important one that nobody has started.
 
 Every session in the project sees the same list. `/tasks` opens it. To add a task yourself, type it and press enter.
 
